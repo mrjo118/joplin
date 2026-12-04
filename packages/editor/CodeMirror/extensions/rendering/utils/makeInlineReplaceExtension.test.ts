@@ -163,6 +163,54 @@ describe('makeInlineReplaceExtension', () => {
 		jest.useFakeTimers({ advanceTimers: true });
 	});
 
+	it.each([
+		{ markdown: '# Heading\nNext line', rendered: 'HeadingNext line', tags: ['ATXHeading1'], extensions: [replaceFormatCharacters] },
+		{ markdown: '**bold**\nNext line', rendered: 'boldNext line', tags: ['StrongEmphasis'], extensions: [replaceFormatCharacters] },
+		{ markdown: '[Link](https://joplinapp.org)\nNext line', rendered: 'LinkNext line', tags: ['Link'], extensions: [replaceLinks] },
+	])('should render Markdown at the initial document-start cursor in $markdown', async ({ markdown, rendered, tags, extensions }) => {
+		const editor = await createTestEditor(markdown, EditorSelection.cursor(0), tags, extensions);
+		try {
+			expect(visibleEditorText(editor)).toBe(rendered);
+			editor.dispatch({ selection: EditorSelection.cursor(0) });
+			expect(visibleEditorText(editor)).toBe(rendered);
+			editor.dispatch({ selection: EditorSelection.cursor(markdown.length) });
+			editor.dispatch({ selection: EditorSelection.cursor(0) });
+			expect(visibleEditorText(editor)).toBe(markdown.replace('\n', ''));
+		} finally {
+			editor.destroy();
+		}
+	});
+
+	it('should reveal the first line after clicking the initial cursor position', async () => {
+		const markdown = '# Heading\nNext line';
+		const editor = await createTestEditor(markdown, EditorSelection.cursor(0), ['ATXHeading1'], [replaceFormatCharacters]);
+		try {
+			expect(visibleEditorText(editor)).toBe('HeadingNext line');
+			editor.dom.dispatchEvent(new MouseEvent('mousedown', { button: 0 }));
+			editor.dom.ownerDocument.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+			await jest.runAllTimersAsync();
+			expect(visibleEditorText(editor)).toBe('# HeadingNext line');
+		} finally {
+			editor.destroy();
+		}
+	});
+
+	it.each([
+		{ markdown: '# Heading\nNext line', tags: ['ATXHeading1'], extensions: [replaceFormatCharacters] },
+		{ markdown: '[Link](https://joplinapp.org)\nNext line', tags: ['Link'], extensions: [replaceLinks] },
+	])('should reveal Markdown when a selection includes the document start in $markdown', async ({ markdown, tags, extensions }) => {
+		const editor = await createTestEditor(markdown, EditorSelection.cursor(0), tags, extensions);
+		try {
+			editor.dom.dispatchEvent(new MouseEvent('mousedown', { button: 0 }));
+			editor.dispatch({ selection: EditorSelection.range(0, 3), userEvent: 'select.pointer' });
+			editor.dom.ownerDocument.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+			await jest.runAllTimersAsync();
+			expect(visibleEditorText(editor)).toBe(markdown.replace('\n', ''));
+		} finally {
+			editor.destroy();
+		}
+	});
+
 	it.each(directedTestCases)('should include Markdown syntax for $label in a $direction mouse selection', async ({
 		markdown, renderedText, selection, expectedSelection, expectedSyntaxTreeTags, extensions,
 	}) => {

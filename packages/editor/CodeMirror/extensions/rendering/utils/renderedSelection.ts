@@ -1,8 +1,18 @@
-import { EditorSelection, Facet, StateEffect } from '@codemirror/state';
+import { EditorSelection, Facet, StateEffect, StateField } from '@codemirror/state';
 import { EditorView, ViewPlugin, ViewUpdate } from '@codemirror/view';
 import normalizeRenderedSelection, { HiddenSyntaxRange } from './normalizeRenderedSelection';
 
 export const updateInlineDecorationsEffect = StateEffect.define();
+
+// Keep the default cursor at the start of a newly opened note from revealing its first line.
+export const suppressInitialRevealField = StateField.define<boolean>({
+	create: state => state.selection.main.empty && state.selection.main.from === 0,
+	update: (suppress, transaction) => suppress
+		&& !transaction.docChanged
+		&& transaction.newSelection.eq(transaction.startState.selection)
+		&& !transaction.isUserEvent('select')
+		&& !transaction.effects.some(effect => effect.is(updateInlineDecorationsEffect)),
+});
 
 export const hiddenSyntaxFacet = Facet.define<(view: EditorView)=> readonly HiddenSyntaxRange[]>();
 

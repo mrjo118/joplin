@@ -9,7 +9,7 @@ import { SyntaxNodeRef } from '@lezer/common';
 import { ReplacementExtension } from '../types';
 import nodeIntersectsSelection from './nodeIntersectsSelection';
 import clampSelectionToDocument from '../../../utils/clampSelectionToDocument';
-import renderedSelection, { hiddenSyntaxFacet, updateInlineDecorationsEffect } from './renderedSelection';
+import renderedSelection, { hiddenSyntaxFacet, suppressInitialRevealField, updateInlineDecorationsEffect } from './renderedSelection';
 import { HiddenSyntaxRange } from './normalizeRenderedSelection';
 
 interface VisibleRange {
@@ -34,6 +34,7 @@ const makeInlineReplacePlugin = (extensionSpec: ReplacementExtension) => ViewPlu
 			state = state.update({ selection }).state;
 		}
 		const cursorLine = doc.lineAt(selection.main.anchor);
+		const suppressInitialReveal = state.field(suppressInitialRevealField);
 		this.hiddenSyntax = [];
 
 		const parentTagCounts = new Map<string, number>();
@@ -93,7 +94,7 @@ const makeInlineReplacePlugin = (extensionSpec: ReplacementExtension) => ViewPlu
 					}
 
 					const shouldHide = (
-						(extensionSpec.hideWhenContainsSelection ?? true) && isSelected
+						(extensionSpec.hideWhenContainsSelection ?? true) && isSelected && !suppressInitialReveal
 					);
 
 					if (!shouldHide) {
@@ -153,6 +154,7 @@ const makeInlineReplacePlugin = (extensionSpec: ReplacementExtension) => ViewPlu
 export const makeInlineReplaceExtension = (extensionSpec: ReplacementExtension) => {
 	const plugin = makeInlineReplacePlugin(extensionSpec);
 	return [
+		suppressInitialRevealField,
 		renderedSelection,
 		plugin,
 		hiddenSyntaxFacet.of(view => view.plugin(plugin)?.hiddenSyntax ?? []),
