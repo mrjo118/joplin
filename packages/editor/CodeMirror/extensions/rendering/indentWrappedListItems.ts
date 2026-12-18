@@ -23,15 +23,22 @@ const listPrefix = (lineText: string, markerOffset: number) => {
 	return lineText.slice(0, markerOffset + prefix[0].length);
 };
 
-const outerOrderedListItemMarker = (list: SyntaxNode) => {
+const listContext = (list: SyntaxNode) => {
 	// Find the root item whose fixed-width marker shifts this sublist.
 	let outerList = list;
 	let outerItem: SyntaxNode = null;
+	let isNested = false;
 	for (let ancestor = list.parent; ancestor; ancestor = ancestor.parent) {
 		if (ancestor.name === 'ListItem') outerItem = ancestor;
-		if (ancestor.name === 'OrderedList' || ancestor.name === 'BulletList') outerList = ancestor;
+		if (ancestor.name === 'OrderedList' || ancestor.name === 'BulletList') {
+			outerList = ancestor;
+			isNested = true;
+		}
 	}
-	return outerList.name === 'OrderedList' ? outerItem?.getChild('ListMark') : null;
+	return {
+		isNested,
+		outerMarker: isNested && outerList.name === 'OrderedList' ? outerItem?.getChild('ListMark') : null,
+	};
 };
 
 // The marker can be a rendered checkbox or bullet, or a number left as text.
@@ -82,10 +89,10 @@ const measureIndents = (view: EditorView): ItemIndent[] => {
 				const list = node.node.parent.parent;
 				const isCheckbox = /\[[ xX]\][ \t]+$/.test(prefix);
 				const leadingWidth = Math.abs(markerStart.left - lineStart.left);
-				const outerMarker = list && outerOrderedListItemMarker(list);
+				const { isNested, outerMarker } = list ? listContext(list) : { isNested: false, outerMarker: null };
 				const outerMarkerWidth = outerMarker ? getOuterMarkerWidth(outerMarker) : null;
 				let wrapIndent = `${Math.round(markerWidth * 10) / 10}px`;
-				if (list?.name === 'OrderedList' && !isCheckbox && !outerMarker) {
+				if (list?.name === 'OrderedList' && !isCheckbox && !isNested) {
 					wrapIndent = `calc(${Math.round(leadingWidth * 10) / 10}px + ${orderedListColumnWidth})`;
 				} else if (outerMarkerWidth !== null) {
 					// Shift the sublist by the same amount as its top-level marker.
