@@ -9,6 +9,8 @@ type ItemIndent = {
 	from: number;
 	markerWidth: number;
 	wrapIndent: string;
+	firstWordFrom: number;
+	firstWordTo: number;
 };
 
 const listPrefix = (lineText: string, markerOffset: number) => {
@@ -102,10 +104,14 @@ const measureIndents = (view: EditorView): ItemIndent[] => {
 					// Inherit any extra space before the root item's text.
 					wrapIndent = `${Math.round((markerWidth + Math.max(orderedListColumnWidth - outerMarkerWidth, 0)) * 10) / 10}px`;
 				}
+				const firstWordFrom = line.from + prefix.length;
+				const firstWordTo = firstWordFrom + (line.text.slice(prefix.length).match(/^\S+/u)?.[0].length ?? 0);
 				result.push({
 					from: line.from,
 					markerWidth: Math.round(markerWidth * 10) / 10,
 					wrapIndent,
+					firstWordFrom,
+					firstWordTo,
 				});
 			},
 		});
@@ -133,13 +139,19 @@ const indentWrappedListItems = ViewPlugin.fromClass(class {
 			key: this,
 			read: () => measureIndents(view),
 			write: (indents: ItemIndent[]) => {
-				const signature = indents.map(({ from, markerWidth, wrapIndent }) => `${from}:${markerWidth}:${wrapIndent}`).join(',');
+				const signature = indents.map(({ from, markerWidth, wrapIndent, firstWordFrom, firstWordTo }) => `${from}:${markerWidth}:${wrapIndent}:${firstWordFrom}:${firstWordTo}`).join(',');
 				if (signature === this.measuredIndents) return;
 				this.measuredIndents = signature;
-				this.decorations = Decoration.set(indents.map(({ from, markerWidth, wrapIndent }) => {
-					return Decoration.line({
+				this.decorations = Decoration.set(indents.flatMap(({ from, markerWidth, wrapIndent, firstWordFrom, firstWordTo }) => {
+					const decorations = [Decoration.line({
 						attributes: { style: `margin-inline-start: ${wrapIndent}; text-indent: -${markerWidth}px` },
-					}).range(from);
+					}).range(from)];
+					if (firstWordTo > firstWordFrom) {
+						// Let the first word split at the end of the marker line rather
+						// than moving it wholesale to the next visual line.
+						decorations.push(Decoration.mark({ attributes: { style: 'word-break: break-all' } }).range(firstWordFrom, firstWordTo));
+					}
+					return decorations;
 				}), true);
 
 				// A measure callback runs during CodeMirror's update. Apply the new
