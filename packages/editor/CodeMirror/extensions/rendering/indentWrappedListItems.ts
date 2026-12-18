@@ -11,11 +11,6 @@ type ItemIndent = {
 	wrapIndent: string;
 };
 
-// Three digits, a list delimiter, and a space for top-level ordered lists.
-// Unlike a width based on the items currently in the list, this stays put
-// when a new item is inserted.
-const orderedListColumnWidth = '5ch';
-
 const listPrefix = (lineText: string, markerOffset: number) => {
 	const markerAndContent = lineText.slice(markerOffset);
 	const prefix = markerAndContent.match(/^(?:[-+*]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/);
@@ -24,7 +19,7 @@ const listPrefix = (lineText: string, markerOffset: number) => {
 };
 
 const listContext = (list: SyntaxNode) => {
-	// Find the root item whose fixed-width marker shifts this sublist.
+	// Find the root item whose marker column shifts this sublist.
 	let outerList = list;
 	let outerItem: SyntaxNode = null;
 	let isNested = false;
@@ -48,6 +43,22 @@ const measureIndents = (view: EditorView): ItemIndent[] => {
 	const result: ItemIndent[] = [];
 	const outerMarkerWidths = new Map<number, number>();
 	let canvasContext: CanvasRenderingContext2D = null;
+	const getCanvasContext = () => {
+		if (!canvasContext) {
+			canvasContext = view.dom.ownerDocument.createElement('canvas').getContext('2d');
+			if (canvasContext) {
+				const style = getComputedStyle(view.contentDOM);
+				canvasContext.font = style.font || `${style.fontSize} ${style.fontFamily}`;
+			}
+		}
+		return canvasContext;
+	};
+	// Align one- and two-digit markers in a fixed column. Longer markers grow
+	// to the right so that their numbers never extend past the list's left edge.
+	const context = getCanvasContext();
+	const orderedListColumnWidth = context
+		? Math.ceil(Math.max(context.measureText('99. ').width, context.measureText('99) ').width) * 10) / 10
+		: 4 * view.defaultCharacterWidth;
 	const getOuterMarkerWidth = (marker: SyntaxNode) => {
 		if (outerMarkerWidths.has(marker.from)) return outerMarkerWidths.get(marker.from);
 		const line = view.state.doc.lineAt(marker.from);
@@ -57,14 +68,7 @@ const measureIndents = (view: EditorView): ItemIndent[] => {
 
 		// The parent item may be outside the viewport, so measure its source
 		// prefix without depending on its rendered DOM.
-		if (!canvasContext) {
-			canvasContext = view.dom.ownerDocument.createElement('canvas').getContext('2d');
-			if (canvasContext) {
-				const style = getComputedStyle(view.contentDOM);
-				canvasContext.font = style.font || `${style.fontSize} ${style.fontFamily}`;
-			}
-		}
-		const width = canvasContext?.measureText(prefix).width ?? prefix.length * view.defaultCharacterWidth;
+		const width = context?.measureText(prefix).width ?? prefix.length * view.defaultCharacterWidth;
 		outerMarkerWidths.set(marker.from, width);
 		return width;
 	};
@@ -93,10 +97,10 @@ const measureIndents = (view: EditorView): ItemIndent[] => {
 				const outerMarkerWidth = outerMarker ? getOuterMarkerWidth(outerMarker) : null;
 				let wrapIndent = `${Math.round(markerWidth * 10) / 10}px`;
 				if (list?.name === 'OrderedList' && !isCheckbox && !isNested) {
-					wrapIndent = `calc(${Math.round(leadingWidth * 10) / 10}px + ${orderedListColumnWidth})`;
+					wrapIndent = `${Math.round(Math.max(markerWidth, leadingWidth + orderedListColumnWidth) * 10) / 10}px`;
 				} else if (outerMarkerWidth !== null) {
-					// Shift the sublist by the same amount as its top-level marker.
-					wrapIndent = `calc(${wrapIndent} + ${orderedListColumnWidth} - ${Math.round(outerMarkerWidth * 10) / 10}px)`;
+					// Inherit any extra space before the root item's text.
+					wrapIndent = `${Math.round((markerWidth + Math.max(orderedListColumnWidth - outerMarkerWidth, 0)) * 10) / 10}px`;
 				}
 				result.push({
 					from: line.from,
